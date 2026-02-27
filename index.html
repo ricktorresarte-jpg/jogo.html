@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Futebol do MAS - Movimento Total Pro</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Arial Black', sans-serif; background: #0b6623; touch-action: none; -webkit-user-select: none; }
+        #menu { position: absolute; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: flex; flex-direction: column; align-items: center; justify-content: center; color: white; z-index: 100; text-align: center; }
+        #keyboard { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; padding: 15px; background: #333; border-radius: 10px; margin-top: 10px; }
+        .key { padding: 12px; background: #555; border-radius: 5px; cursor: pointer; user-select: none; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+        .key:active { background: #f1c40f; color: black; }
+        .key.special { background: #c0392b; grid-column: span 2; font-weight: bold; }
+        .key.clear { background: #7f8c8d; grid-column: span 2; font-weight: bold; }
+        .player-box { background: rgba(255,255,255,0.1); padding: 10px; margin: 10px; border-radius: 10px; border: 3px solid transparent; width: 140px; cursor: pointer; }
+        .player-box.active { border-color: #f1c40f; }
+        #placar { position: absolute; width: 100%; top: 10px; display: none; justify-content: space-around; color: white; font-size: 22px; z-index: 10; pointer-events: none; }
+        #animacaoGol { position: absolute; width: 100%; top: 40%; text-align: center; font-size: 80px; color: #f1c40f; font-weight: bold; text-shadow: 4px 4px #000; display: none; z-index: 200; pointer-events: none; animation: pop 0.5s infinite alternate; }
+        @keyframes pop { from {transform: scale(1);} to {transform: scale(1.2);} }
+        .btn-chute { position: absolute; bottom: 30px; width: 85px; height: 85px; border-radius: 50%; background: rgba(255,255,255,0.2); border: 4px solid white; color: white; display: none; align-items: center; justify-content: center; z-index: 50; font-weight: bold; cursor: pointer; }
+        #btnP1 { left: 30px; border-color: #3498db; }
+        #btnP2 { right: 30px; border-color: #e74c3c; }
+        #btnReset { position: absolute; top: 15px; right: 15px; padding: 10px; background: #e74c3c; color: white; border: none; border-radius: 5px; display: none; z-index: 150; cursor: pointer; }
+        canvas { display: none; }
+    </style>
+</head>
+<body>
+
+<div id="menu">
+    <h1 style="color: #f1c40f; margin: 0;">FUTEBOL DO MAS</h1>
+    <p>Selecione o time e digite o nome:</p>
+    <div style="display:flex">
+        <div id="box1" class="player-box active" onclick="selecionar(1)">AZUL: <div id="d1">TIME A</div></div>
+        <div id="box2" class="player-box" onclick="selecionar(2)">VERMELHO: <div id="d2">TIME B</div></div>
+    </div>
+    <div id="keyboard"></div>
+    <button onclick="iniciar()" style="margin-top:20px; padding: 15px 50px; font-size: 20px; background: #2ecc71; color: white; border: none; border-radius: 30px; cursor: pointer; font-weight: bold;">COMEÇAR JOGO</button>
+</div>
+
+<div id="animacaoGol">GOOOOOL!!!</div>
+<div id="fimDeJogo" style="position: absolute; width: 100%; top: 40%; text-align: center; font-size: 80px; color: #e74c3c; font-weight: bold; text-shadow: 4px 4px #000; display: none; z-index: 300; pointer-events: none;">FIM DE JOGO!</div>
+<button id="btnReset" onclick="location.reload()">REINICIAR</button>
+
+<div id="placar">
+    <div id="u1">AZUL: 0</div>
+    <div style="background:rgba(0,0,0,0.5); padding: 5px 15px; border-radius: 10px;">⏱️ <span id="tm">60</span></div>
+    <div id="u2">VERMELHO: 0</div>
+</div>
+
+<div id="btnP1" class="btn-chute" onmousedown="sChute(1)" ontouchstart="sChute(1)">SUPER CHUTE</div>
+<div id="btnP2" class="btn-chute" onmousedown="sChute(2)" ontouchstart="sChute(2)">SUPER CHUTE</div>
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+let gameRunning = false, p1s = 0, p2s = 0, tempo = 60, foco = 1;
+let n1 = "AZUL", n2 = "VERMELHO";
+
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playSound(f, t, d, v=0.1) {
+    try {
+        const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+        o.type = t; o.frequency.value = f;
+        g.gain.setValueAtTime(v, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + d);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(); o.stop(audioCtx.currentTime + d);
+    } catch(e){}
+}
+
+const kb = document.getElementById("keyboard");
+"QWERTYUIOPASDFGHJKLZXCVBNM".split("").forEach(l => {
+    let d = document.createElement("div"); d.className="key"; d.innerText=l;
+    d.onclick = () => { 
+        let id="d"+foco; 
+        if(document.getElementById(id).innerText.length < 10) document.getElementById(id).innerText+=l;
+        playSound(400, 'sine', 0.1);
+    };
+    kb.appendChild(d);
+});
+
+let btnLimpar = document.createElement("div");
+btnLimpar.className = "key clear"; btnLimpar.innerText = "LIMPAR";
+btnLimpar.onclick = () => { document.getElementById("d"+foco).innerText = ""; playSound(200, 'sine', 0.1); };
+kb.appendChild(btnLimpar);
+
+let btnApagar = document.createElement("div");
+btnApagar.className = "key special"; btnApagar.innerText = "APAGAR";
+btnApagar.onclick = () => { 
+    let el = document.getElementById("d"+foco);
+    el.innerText = el.innerText.slice(0, -1);
+    playSound(300, 'sine', 0.1);
+};
+kb.appendChild(btnApagar);
+
+function selecionar(p) {
+    foco = p;
+    document.getElementById("box1").className = p === 1 ? "player-box active" : "player-box";
+    document.getElementById("box2").className = p === 2 ? "player-box active" : "player-box";
+}
+
+const golH = 180;
+let bola = { x:0, y:0, r:12, dx:0, dy:0, speed: 7.5, super: false };
+let j1 = { x:0, y:0, r:35, color:"#3498db" };
+let j2 = { x:0, y:0, r:35, color:"#e74c3c" };
+let g1 = { x:45, y:0, r:28 };
+let g2 = { x:0, y:0, r:28 };
+
+function setup() {
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+    j1.x = 150; j1.y = canvas.height/2;
+    j2.x = canvas.width - 150; j2.y = canvas.height/2;
+    g1.y = canvas.height/2; g2.x = canvas.width - 45; g2.y = canvas.height/2;
+    resetB();
+}
+
+function resetB() {
+    bola.x = canvas.width/2; bola.y = canvas.height/2;
+    bola.dx = (Math.random()>0.5?1:-1)*bola.speed; bola.dy = (Math.random()-0.5)*10;
+    bola.super = false;
+}
+
+function iniciar() {
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    n1 = document.getElementById("d1").innerText || "PLAYER 1";
+    n2 = document.getElementById("d2").innerText || "PLAYER 2";
+    document.getElementById("menu").style.display="none";
+    document.querySelectorAll(".btn-chute, #placar, #btnReset").forEach(e=>e.style.display="flex");
+    canvas.style.display="block";
+    setup(); gameRunning = true; loop();
+}
+
+// CONTROLES DE TOQUE (TOUCH)
+canvas.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    Array.from(e.touches).forEach(t => {
+        if(t.clientX < canvas.width/2) { j1.x = t.clientX; j1.y = t.clientY; }
+        else { j2.x = t.clientX; j2.y = t.clientY; }
+    });
+}, {passive: false});
+
+// CONTROLES DE MOUSE (PARA TVs QUE EMULAM MOUSE)
+let isMouseDown = false;
+canvas.addEventListener("mousedown", () => isMouseDown = true);
+canvas.addEventListener("mouseup", () => isMouseDown = false);
+canvas.addEventListener("mousemove", (e) => {
+    if(!isMouseDown) return;
+    if(e.clientX < canvas.width/2) { j1.x = e.clientX; j1.y = e.clientY; }
+    else { j2.x = e.clientX; j2.y = e.clientY; }
+});
+
+function loop() {
+    if(!gameRunning) return;
+    bola.x += bola.dx; bola.y += bola.dy;
+    // REGRA: SE A BOLA SAIR TOTALMENTE DA TELA
+    if (bola.x < -20 || bola.x > canvas.width + 20 || bola.y < -20 || bola.y > canvas.height + 20) {
+        resetB(); // Manda a bola de volta para o meio
+        playSound(200, 'sine', 0.2); // Som de aviso que saiu
+    }
+    bola.dx *= 0.993; bola.dy *= 0.993;
+    [g1, g2].forEach(g => {
+        g.y += (bola.y - g.y) * 0.1;
+        if(g.y < canvas.height/2 - golH/2) g.y = canvas.height/2 - golH/2;
+        if(g.y > canvas.height/2 + golH/2) g.y = canvas.height/2 + golH/2;
+    });
+    if(bola.y-bola.r < 15 || bola.y+bola.r > canvas.height-15) bola.dy *= -1;
+    if(bola.y > canvas.height/2-golH/2 && bola.y < canvas.height/2+golH/2) {
+        if(bola.x < 15) { p2s++; efeitoGol(); resetB(); }
+        if(bola.x > canvas.width-15) { p1s++; efeitoGol(); resetB(); }
+    } else {
+        if(bola.x-bola.r < 15 || bola.x+bola.r > canvas.width-15) bola.dx *= -1;
+    }[j1, j2, g1, g2].forEach(p => {
+    let dx = bola.x - p.x, dy = bola.y - p.y;
+    if(Math.sqrt(dx*dx + dy*dy) < bola.r + p.r) {
+        playSound(600, 'sine', 0.1);
+        
+        // Calcula o ângulo vertical (Y) para a bola não ir só reto
+        let angleY = Math.atan2(dy, dx);
+        
+        // FORÇA A DIREÇÃO:
+        // Se for o J1 (Azul) ou o Goleiro 1, a bola VAI para a DIREITA (valor positivo)
+        if (p === j1 || p === g1) {
+            bola.dx = (bola.super ? 25 : 20); 
+        } 
+        // Se for o J2 (Vermelho) ou o Goleiro 2, a bola VAI para a ESQUERDA (valor negativo)
+        else {
+            bola.dx = (bola.super ? -25 : -20);
+        }
+
+        // Mantém um pouco do ângulo vertical para a bola subir ou descer
+        bola.dy = Math.sin(angleY) * (bola.super ? 15 : 8);
+        
+        bola.super = false;
+    }
+});
+    desenhar();
+    requestAnimationFrame(loop);
+}
+
+function efeitoGol() {
+    document.getElementById("animacaoGol").style.display = "block";
+    playSound(150, 'sawtooth', 1, 0.3);
+    setTimeout(() => document.getElementById("animacaoGol").style.display = "none", 1500);
+}
+
+function desenhar() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height); // LIMPA A TELA PARA NÃO DEIXAR RASTRO
+    for(let i=0; i<10; i++) {
+        ctx.fillStyle = i % 2 === 0 ? "#1e7a33" : "#228b3c";
+        ctx.fillRect(i * (canvas.width/10), 0, canvas.width/10, canvas.height);
+    }
+    ctx.strokeStyle="rgba(255,255,255,0.6)"; ctx.lineWidth=4;
+    ctx.strokeRect(15, 15, canvas.width-30, canvas.height-30);
+    ctx.beginPath(); ctx.moveTo(canvas.width/2, 15); ctx.lineTo(canvas.width/2, canvas.height-15); ctx.stroke();
+    ctx.beginPath(); ctx.arc(canvas.width/2, canvas.height/2, 70, 0, Math.PI*2); ctx.stroke();
+    ctx.strokeRect(15, canvas.height/2-140, 90, 280);
+    ctx.strokeRect(canvas.width-105, canvas.height/2-140, 90, 280);
+    ctx.strokeStyle="white"; ctx.lineWidth=6;
+    ctx.strokeRect(0, canvas.height/2 - golH/2, 20, golH);
+    ctx.strokeRect(canvas.width-20, canvas.height/2 - golH/2, 20, golH);
+    const d = (o,c) => { 
+        ctx.fillStyle=c; ctx.beginPath(); ctx.arc(o.x,o.y,o.r,0,Math.PI*2); ctx.fill(); 
+        ctx.strokeStyle="white"; ctx.lineWidth=2; ctx.stroke(); 
+    };
+    d(j1, j1.color); d(j2, j2.color); d(g1, "#f1c40f"); d(g2, "#f1c40f");
+    ctx.fillStyle="white"; 
+    if(bola.super){ ctx.shadowBlur=20; ctx.shadowColor="yellow"; }
+    ctx.beginPath(); ctx.arc(bola.x,bola.y,bola.r,0,Math.PI*2); ctx.fill();
+    ctx.shadowBlur=0;
+    document.getElementById("u1").innerText = n1+": "+p1s;
+    document.getElementById("u2").innerText = n2+": "+p2s;
+}
+
+const sChute = (p) => {
+    let jog = (p===1)?j1:j2;
+    if(Math.sqrt(Math.pow(bola.x-jog.x,2)+Math.pow(bola.y-jog.y,2)) < 120) {
+        bola.super = true; playSound(800, 'triangle', 0.2);
+    }
+};
+
+setInterval(() => {
+    if (gameRunning && tempo > 0) {
+        tempo--;
+        document.getElementById("tm").innerText = tempo;
+
+        // Verifica se o tempo acabou
+        if (tempo <= 0) {
+            gameRunning = false; // Faz a bola e os jogadores pararem
+            document.getElementById("fimDeJogo").style.display = "block"; // Mostra a frase na tela
+            
+            // Som de apito final (grave e longo)
+            playSound(150, 'square', 1); 
+            setTimeout(() => playSound(100, 'square', 1.5), 200);
+        }
+    }
+}, 1000);
+</script>
+</body>
+</html>
